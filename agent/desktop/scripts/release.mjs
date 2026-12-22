@@ -15,6 +15,20 @@ export function resolveReleaseTag(tag, cwd = process.cwd()) {
   return { sha, version };
 }
 
+/**
+ * The version's own notes, `agent/desktop/release-notes/<version>.md` at the release commit, or null
+ * when that version has none.
+ */
+export function releaseChanges(sha, version, cwd = process.cwd()) {
+  const path = `agent/desktop/release-notes/${validateVersion(version)}.md`;
+  try {
+    execFileSync("git", ["cat-file", "-e", `${sha}:${path}`], { cwd, stdio: "ignore" });
+  } catch {
+    return null;
+  }
+  return execFileSync("git", ["show", `${sha}:${path}`], { cwd, encoding: "utf8" }).trim() || null;
+}
+
 async function main() {
   const [command, tag, expectedSha, directory] = process.argv.slice(2);
   if (!["resolve", "draft"].includes(command)) throw new Error("Use release.mjs resolve <tag> or draft <tag> <sha> <asset-directory>.");
@@ -34,9 +48,11 @@ async function main() {
   const download = (label, name) => `[${label}](${repository}/releases/download/${tag}/${name}) ([SHA-256](${repository}/releases/download/${tag}/${name}.sha256))`;
   const [dmg, zip] = assetNames(version, "darwin");
   const [appImage, deb] = assetNames(version, "linux");
+  const changes = releaseChanges(sha, version);
   await writeFile(notes, [
     `Exp Desktop ${version}`,
     "",
+    ...changes ? ["## What's new", "", changes, "", "## Download", ""] : [],
     "Choose an installer for your computer. Exp Desktop includes the exp-code agent and its runtime.",
     "",
     "| Platform | Download |",
@@ -49,6 +65,7 @@ async function main() {
     "- On Linux, install the Debian package or make the AppImage executable and open it. A desktop session, Bash, and an unlocked system secret store are required.",
     "- Open Exp Desktop, sign in with Experiential, choose a folder, and select a model. Files and commands run locally; model requests use the remote gateway.",
     "- Updates are manual. Download and install a newer release to update.",
+    "- Upgrading on macOS from 0.2.0 or earlier: the app is now Exp Desktop.app, so it lands beside the old exp-code app instead of replacing it. Your conversations, settings and sign-in carry over. You can delete the old exp-code app from Applications.",
     "",
     `[Installation guide](${repository}/blob/main/docs/reference/exp-code-desktop.md#download-and-install)`,
     "",
